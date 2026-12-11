@@ -14,6 +14,9 @@ import tempfile
 import threading
 import unittest
 
+# Real files no tool in the image can write; provenance and licenses in fixtures/NOTICE.
+FIXTURES = Path(__file__).parent / "fixtures"
+
 
 def run(*args, timeout=45, input_text=None):
     return subprocess.run(args, check=True, capture_output=True, text=True, timeout=timeout, input=input_text).stdout
@@ -258,6 +261,48 @@ class OfflineRuntime(unittest.TestCase):
         self.assertIn("|  0 |       42 |", pd.DataFrame({"amount": [42]}).to_markdown())
         self.assertEqual(yaml.safe_load(yaml.safe_dump({"items": [1, 2]})), {"items": [1, 2]})
         self.assertTrue(xlrd.__version__.startswith("2."), "Legacy .xls reading needs xlrd 2")
+
+    def test_outlook_msg_offline(self):
+        import olefile
+
+        with olefile.OleFileIO(str(FIXTURES / "ASCII_CP1251_LCID1049.msg")) as msg:
+            subject = msg.openstream("__substg1.0_0037001E").read().decode("cp1251")
+            body = msg.openstream("__substg1.0_1000001E").read().decode("cp1251")
+        self.assertEqual(subject, "Subject автоматически Subject")
+        self.assertEqual(body, "Body автоматически Body")
+
+    def test_rtf_offline(self):
+        from striprtf.striprtf import rtf_to_text
+
+        rtf = r"{\rtf1\ansi\deff0{\fonttbl{\f0 Arial;}}\f0\pard Caff\'e8: \b total\b0  12,50 \'80 \u8364?\par}"
+        self.assertEqual(rtf_to_text(rtf).strip(), "Caff\u00e8: total 12,50 \u20ac \u20ac")
+
+    def test_xlsb_offline(self):
+        import pandas as pd
+
+        sheet = pd.read_excel(FIXTURES / "sample.xlsb", engine="pyxlsb", sheet_name="Sheet1", header=None)
+        self.assertEqual(sheet.iloc[0].tolist(), ["Lorem", 111])
+        # The last row is a SUM formula: Excel stored its result, 4995.
+        self.assertEqual(sheet.iloc[-1].tolist(), ["at", sheet[1][:-1].sum()])
+
+    def test_7z_and_rar_offline(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "notes.txt").write_text("Offline 7z\n")
+            archive = root / "notes.7z"
+            run("bsdtar", "-a", "-cf", str(archive), "-C", str(root), "notes.txt")
+            self.assertIn("7-zip archive", run("file", "--brief", str(archive)))
+            for name, entry, content in (
+                ("notes.7z", "notes.txt", "Offline 7z\n"),
+                ("rar4.rar", "testdir/test.txt", "test text document\n"),
+                ("rar5.rar", "helloworld.txt", "hello libarchive test suite!\n"),
+            ):
+                source = archive if name == "notes.7z" else FIXTURES / name
+                self.assertIn(entry, run("bsdtar", "-tf", str(source)).splitlines())
+                target = root / name.replace(".", "-")
+                target.mkdir()
+                run("bsdtar", "-xf", str(source), "-C", str(target))
+                self.assertEqual((target / entry).read_text(), content)
 
     def test_fonts_and_licenses(self):
         for family in ("Liberation Sans", "Carlito", "DejaVu Sans", "Noto Sans"):

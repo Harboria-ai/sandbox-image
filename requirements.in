@@ -13,3 +13,6 @@ xlrd
 tabulate
 seaborn
 pyyaml
+olefile
+striprtf
+pyxlsb

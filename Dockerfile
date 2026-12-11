@@ -39,7 +39,7 @@ RUN python3 -m venv /opt/venv \
 
 FROM ${UBUNTU_IMAGE} AS runtime
 ARG APT_REFRESH
-ARG IMAGE_VERSION=0.3.1
+ARG IMAGE_VERSION=0.4.0
 ARG SOURCE_REVISION
 LABEL org.opencontainers.image.source="https://github.com/Harboria-ai/sandbox-image" \
       org.opencontainers.image.title="Harboria agent sandbox" \
@@ -60,7 +60,7 @@ ENV PATH=/opt/venv/bin:$PATH \
     AGENT_BROWSER_IDLE_TIMEOUT_MS=300000
 RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends \
     ca-certificates python3 poppler-utils fontconfig \
-    curl wget jq file unzip zip xz-utils bzip2 sqlite3 netcat-openbsd \
+    curl wget jq file unzip zip xz-utils bzip2 libarchive-tools sqlite3 netcat-openbsd \
     ripgrep xxd bsdextrautils less tree patch bc bind9-dnsutils iproute2 \
     fonts-liberation fonts-crosextra-carlito fonts-dejavu-core fonts-noto-core \
     fonts-noto-color-emoji \

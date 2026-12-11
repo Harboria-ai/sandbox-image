@@ -1,0 +1,31 @@
+Real files for the formats no free tool in the image can write. They are test
+data only and are not copied into the image.
+
+ASCII_CP1251_LCID1049.msg, sample.xlsb
+  Source: Apache POI, https://github.com/apache/poi at commit
+  a8bb78f96bfb664336a2119ff112719ac18b58b1:
+  test-data/hsmf/ASCII_CP1251_LCID1049.msg and
+  test-data/spreadsheet/sample.xlsb, unchanged. The .msg holds ANSI strings
+  in code page 1251; sample.xlsb was saved by Microsoft Excel 16.0.
+  License: Apache License 2.0, full text in LICENSE-Apache-2.0.
+  Attribution from Apache POI's NOTICE:
+
+    Apache POI
+    Copyright 2003-2026 The Apache Software Foundation
+
+    This product includes software developed at
+    The Apache Software Foundation (https://www.apache.org/).
+
+rar4.rar, rar5.rar
+  Source: libarchive, https://github.com/libarchive/libarchive at tag v3.7.2
+  (6468cd1f5c9b76e2c3b10cdd6938faf6b82823b6):
+  libarchive/test/test_read_format_rar.rar.uu and
+  libarchive/test/test_read_format_rar5_stored.rar.uu, uudecoded.
+  License: BSD-2-Clause, full text in COPYING-libarchive (libarchive's COPYING
+  at that tag, unchanged). The libarchive distribution as a whole is
+  Copyright by Tim Kientzle. The test suites that read these files carry:
+
+    rar4.rar: Copyright (c) 2003-2007 Tim Kientzle
+              Copyright (c) 2011 Andres Mejia
+              Copyright (c) 2011-2012 Michihiro NAKAJIMA
+    rar5.rar: Copyright (c) 2018 Grzegorz Antoniak
