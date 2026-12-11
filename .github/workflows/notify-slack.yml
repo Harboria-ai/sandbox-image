@@ -76,24 +76,38 @@ jobs:
         with:
           name: publication
           path: ${{ runner.temp }}/notification-artifacts/publication
+      - name: Read the baselines of the reports
+        # A published build compares with the previous release of its image
+        # line, the nightly scan with its previous usable report. An unpublished
+        # build compares with nothing.
+        if: steps.artifacts.outputs.reports == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ARTIFACT_DIRECTORY: ${{ runner.temp }}/notification-artifacts
+          BASELINES_PATH: ${{ runner.temp }}/baselines.json
+        run: python3 .github/scripts/baselines.py
       - name: Compose the notification
         id: message
+        # A failed step before this one must not hide a failed pipeline.
+        if: ${{ !cancelled() }}
         env:
           PIPELINE_RESULT: ${{ inputs.result }}
           JOB_RESULTS: ${{ inputs.job-results }}
+          JOB_STATUS: ${{ job.status }}
           ARTIFACT_DIRECTORY: ${{ runner.temp }}/notification-artifacts
+          BASELINES_PATH: ${{ runner.temp }}/baselines.json
           PAYLOAD_PATH: ${{ runner.temp }}/slack-payload.json
         run: python3 .github/scripts/slack_notification.py
-      - name: Post to the development channel
-        if: steps.message.outputs.notify == 'true'
+      - name: Post to the alerts channel
+        if: ${{ !cancelled() && steps.message.outputs.notify == 'true' }}
         env:
-          # The caller supplies the existing Actions variable through a
-          # secret parameter so GitHub masks even the step's env preamble.
+          # The caller supplies the Actions variable through a secret
+          # parameter so GitHub masks even the step's env preamble.
           SLACK_WEBHOOK: ${{ secrets.SLACK_WEBHOOK }}
         run: |
           set -euo pipefail
           if [ -z "$SLACK_WEBHOOK" ]; then
-            echo '::error::Grant this repository access to the SLACK_DEVELOPMENT_CHANNEL_WEBHOOK_URL Actions variable.'
+            echo '::error::Grant this repository access to the SLACK_ALERTS_CHANNEL_WEBHOOK_URL Actions variable.'
             exit 1
           fi
           curl --fail --silent --show-error --connect-timeout 10 --max-time 30 \
