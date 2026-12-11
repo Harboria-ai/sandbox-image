@@ -146,20 +146,20 @@ jobs:
   notify:
     needs: [prepare, build, publish]
     if: >-
-      always() && needs.prepare.result == 'success' &&
+      !cancelled() &&
       github.repository == 'Harboria-ai/sandbox-image' &&
       github.event_name != 'pull_request' &&
       (github.ref == 'refs/heads/main' ||
-       (github.event_name == 'push' && github.ref_type == 'tag'))
+       (github.event_name == 'push' && github.ref_type == 'tag' && needs.prepare.result == 'success'))
     permissions:
       contents: read
       actions: read # Read build artifacts for the notification.
     uses: ./.github/workflows/notify-slack.yml
     with:
-      result: ${{ needs.build.result == 'success' && (needs.publish.result == 'success' || needs.publish.result == 'skipped') && 'success' || 'failure' }}
+      result: ${{ needs.prepare.result == 'success' && needs.build.result == 'success' && (needs.publish.result == 'success' || needs.publish.result == 'skipped') && 'success' || 'failure' }}
       job-results: ${{ toJSON(needs) }}
     secrets:
-      SLACK_WEBHOOK: ${{ vars.SLACK_DEVELOPMENT_CHANNEL_WEBHOOK_URL }}
+      SLACK_WEBHOOK: ${{ vars.SLACK_ALERTS_CHANNEL_WEBHOOK_URL }}
 
   publish:
     name: Publish tested images

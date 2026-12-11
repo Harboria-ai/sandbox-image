@@ -240,18 +240,20 @@ jobs:
 
   notify:
     needs: [lockfiles, workflows, releases, images]
-    # Only a red nightly or manual run on main leaves GitHub; on a pull
-    # request the failed check already reaches its author.
+    # Every nightly or manual run on main reaches the notifier. It posts when
+    # the run fails, or when CRITICAL or HIGH findings grow on a green run (the
+    # gate stops only on CRITICAL). On a pull request the failed check already
+    # reaches its author.
     if: >-
-      !cancelled() && contains(needs.*.result, 'failure') &&
+      !cancelled() &&
       github.repository == 'Harboria-ai/sandbox-image' && github.ref == 'refs/heads/main' &&
       contains(fromJSON('["schedule", "workflow_dispatch"]'), github.event_name)
     permissions:
       contents: read
-      actions: read # Read scan artifacts for the notification.
+      actions: read # Read this run's and the earlier nightly scan artifacts.
     uses: ./.github/workflows/notify-slack.yml
     with:
-      result: failure
+      result: ${{ contains(needs.*.result, 'failure') && 'failure' || 'success' }}
       job-results: ${{ toJSON(needs) }}
     secrets:
-      SLACK_WEBHOOK: ${{ vars.SLACK_DEVELOPMENT_CHANNEL_WEBHOOK_URL }}
+      SLACK_WEBHOOK: ${{ vars.SLACK_ALERTS_CHANNEL_WEBHOOK_URL }}

@@ -110,9 +110,9 @@ pinned upstream source. Platform and Shipyard consume their immutable GHCR refer
 
 ## Slack configuration
 
-The notifier reads the existing organization Actions **variable**
-`SLACK_DEVELOPMENT_CHANNEL_WEBHOOK_URL`, matching Platform. Grant repository
-access through the organization's **Variables** tab. Keep its value out of
+The notifier reads the organization Actions **variable**
+`SLACK_ALERTS_CHANNEL_WEBHOOK_URL`. Grant repository access through the
+organization's **Variables** tab. Keep its value out of
 source, artifacts and logs. Callers pass the variable through a reusable
 workflow secret parameter so masking is active before step metadata is logged;
 do not inject an unmasked variable directly into step `env`, `with` or `run`.
@@ -120,3 +120,17 @@ Variables remain available to repository workflows: parameter masking is not
 repository-wide access control and does not turn the stored variable into a secret.
 Notify only from `main` or validated tag pushes, using a separate job and JSON
 artifacts. PRs/forks and manual runs on arbitrary tags must not send messages.
+
+A message goes out only in these cases:
+
+- A pipeline fails.
+- A publication has more `CRITICAL` or `HIGH` findings on one architecture
+  than the latest earlier release of its image line (`v*` or `execd-v*`,
+  rebuilds included). The first release of a line alerts only on `CRITICAL`.
+- The nightly scan finds more `CRITICAL` or `HIGH` findings in a release
+  than its most recent usable report from an earlier nightly run. When no
+  such report is left, it compares with the report attached to the release.
+
+A successful publication and a build on `main` that publishes nothing send
+no message. The totals count every finding of each severity, with or without
+a vendor fix. `.github/scripts/baselines.py` finds the earlier reports.
