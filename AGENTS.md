@@ -15,8 +15,9 @@ pinned upstream source. Platform and Shipyard consume their immutable GHCR refer
   release metadata for **both amd64 and arm64**.
 - Python dependencies belong in `requirements.in`; regenerate the fully
   pinned, hashed `requirements.txt`. Keep wheel-only, hash-checked installs.
-  Update Playwright through `package.json` and `package-lock.json` together.
-- Node and agent-browser versions and architecture checksums live in
+  Update Playwright and HyperFrames through `package.json` and `package-lock.json`
+  together. Test HyperFrames with the bundled Chromium and no runtime installs.
+- Node, agent-browser and FFmpeg versions and architecture checksums live in
   `downloads.env`. When updating Playwright, also update the Chromium revision
   copied in `Dockerfile` and check its runtime libraries.
 - For execd, pin the upstream repository, full source commit SHA and archive
@@ -44,7 +45,9 @@ pinned upstream source. Platform and Shipyard consume their immutable GHCR refer
   and never pick one up on their own. Rebuilds **do not advance pinned upstream
   commits, Go versions, modules, or image digests**. Advance those pins only in
   a reviewed pull request. Execd uses `apk upgrade --no-cache`; refresh its
-  layer with `APK_REFRESH`. APT/APK
+  layer with `APK_REFRESH`. If Ubuntu updates the FFmpeg shared libraries,
+  first submit a pull request updating the FFmpeg version and both checksums.
+  The build rejects libraries that differ from the pinned FFmpeg sources. APT/APK
   packages are resolved at build time, so source rebuilds need not be byte-identical;
   the published image digest identifies the tested artifact.
 

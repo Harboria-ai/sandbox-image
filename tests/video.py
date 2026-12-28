@@ -60,7 +60,7 @@ class Video(unittest.TestCase):
         for tool in ("hyperframes", "ffmpeg", "ffprobe"):
             self.assertIsNotNone(shutil.which(tool), f"{tool} missing from PATH")
         with tempfile.TemporaryDirectory() as directory:
-            self.render(Path(directory))
+            self.render(Path(directory), check_egress)
 
         if check_egress:
             self.assertEqual(int(counter.read_text()), before, "Video commands sent external packets")
@@ -69,7 +69,7 @@ class Video(unittest.TestCase):
                 probe.sendto(b"test", (route["gateway"], 59999))
             self.assertGreater(int(counter.read_text()), before, "Packet counter did not see the probe")
 
-    def render(self, root):
+    def render(self, root, check_egress):
         def run(*args, **kwargs):
             result = subprocess.run(args, cwd=root, capture_output=True, timeout=120, **kwargs)
             self.assertEqual(result.returncode, 0, (args, result.stderr, result.stdout))
@@ -77,7 +77,8 @@ class Video(unittest.TestCase):
 
         self.assertRegex(run("hyperframes", "--version"), rb"\b0\.10\.29\b")
         write_project(root)
-        run("hyperframes", "check", "--json", env={**os.environ, "CI": "1"})
+        # Follow the chat guide offline. On the bridge, CI must not hide update checks.
+        run("hyperframes", "check", "--json", env=None if check_egress else {**os.environ, "CI": "1"})
         snapshot = ("hyperframes", "snapshot", "--at", "0,0.45,0.96", "--no-end", "--json")
         preview = json.loads(run(*snapshot))
         with Image.open(preview["contactSheets"][0]) as sheet:
@@ -92,6 +93,17 @@ class Video(unittest.TestCase):
         h264 = streams["h264"]
         self.assertEqual((h264["width"], h264["height"], int(h264["nb_read_frames"])), (640, 360, 30))
         self.assertAlmostEqual(float(info["format"]["duration"]), 1, delta=0.04)
+        # The white label moves 240 pixels to the right over a dark background.
+        frames = run("ffmpeg", "-v", "error", "-xerror", "-i", video, "-vf", "scale=160:90",
+                     "-pix_fmt", "gray", "-f", "rawvideo", "-")
+
+        def label_x(frame):
+            left = min((i % 160 for i, pixel in enumerate(frame) if pixel > 150), default=None)
+            self.assertIsNotNone(left, "The label is missing")
+            return left
+
+        shift = label_x(frames[-160 * 90:]) - label_x(frames[:160 * 90])
+        self.assertAlmostEqual(shift, 60, delta=2, msg="The label did not move as expected")
         audio = run("ffmpeg", "-v", "error", "-xerror", "-i", video, "-map", "0:a",
                     "-ac", "1", "-ar", "48000", "-f", "s16le", "-")
         samples = array("h", audio)

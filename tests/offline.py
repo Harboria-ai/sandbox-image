@@ -82,9 +82,25 @@ class OfflineRuntime(unittest.TestCase):
         self.assertTrue({"ffmpeg", "x264", "libvpx"} <= sources.keys())
         self.assertCountEqual([f"{name}={version}" for name, version in sources.items()],
                               (root / "versions").read_text().splitlines())
-        for name, version in sources.items():
-            self.assertIn(f"{name}={version}", installed)
+        # APT can upgrade the shared libraries independently of the executable.
+        self.assertEqual({entry for entry in installed if entry.split("=", 1)[0] in sources},
+                         {f"{name}={version}" for name, version in sources.items()})
+        for name in sources:
             self.assertTrue(any(root.glob(f"{name}_*.orig.tar.*")), name)
+
+    def test_hyperframes_does_not_install_optional_packages(self):
+        from PIL import Image
+
+        with tempfile.TemporaryDirectory() as directory:
+            Image.new("RGB", (64, 64)).save(Path(directory) / "image.png")
+            result = subprocess.run(
+                ("hyperframes", "remove-background", "image.png", "-o", "out.png", "--json"),
+                cwd=directory, capture_output=True, text=True, timeout=45,
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("onnxruntime-node", json.loads(result.stdout)["error"]["message"])
+            self.assertFalse((Path.home() / ".cache/hyperframes/optional").exists(),
+                             "HyperFrames attempted an optional installation")
 
     def test_browser_recording_offline(self):
         self.check_browser_recording(cursor=False)

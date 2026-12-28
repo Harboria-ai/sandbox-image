@@ -13,6 +13,17 @@ printf '%s  %s\n' "$checksum" ffmpeg_*.deb | sha256sum --check
 apt-get install -y --no-install-recommends ./ffmpeg_*.deb
 rm ffmpeg_*.deb
 
+# The .deb accepts newer shared libraries. A rebuild must not silently mix
+# them with the pinned tools and the sources of a different FFmpeg release.
+dpkg-query -W -f='${source:Package}=${source:Version}\n' > installed-sources
+awk -F= -v expected="$FFMPEG_VERSION" '
+  $1 == "ffmpeg" && $2 != expected {
+    print "Unexpected FFmpeg source version: " $2 ", expected " expected
+    exit 1
+  }
+' installed-sources >&2
+rm installed-sources
+
 # Use APT's signed source indexes and keep the exact Ubuntu sources, including
 # the distribution patches, alongside FFmpeg and its GPL codecs and filters.
 mkdir -p /usr/local/share/sandbox/ffmpeg-sources
