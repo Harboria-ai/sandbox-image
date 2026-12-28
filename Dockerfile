@@ -85,19 +85,26 @@ COPY --from=browser /build/node_modules /opt/hyperframes/node_modules
 COPY package.json package-lock.json /opt/hyperframes/
 # Headless Shell excludes the proprietary Widevine CDM bundled with full Chrome for Testing.
 COPY --from=browser /opt/playwright/chromium_headless_shell-1248 /opt/chromium
-COPY --from=assets /usr/local/bin/agent-browser /usr/local/bin/agent-browser
+COPY --from=assets /usr/local/bin/agent-browser /usr/local/libexec/agent-browser
 COPY --from=assets /opt/agent-browser-skills /opt/agent-browser-skills
 COPY --from=assets /usr/local/share/licenses/agent-browser /usr/local/share/licenses/agent-browser
 # OpenSandbox starts the processes itself. Ubuntu's Pebble supervisor is unused.
 RUN rm -f /usr/bin/pebble \
     && chrome="$(find /opt/chromium -type f -name chrome-headless-shell -print -quit)" \
     && test -n "$chrome" && ln -s "$chrome" /usr/local/bin/chromium \
-    && ln -s /opt/hyperframes/node_modules/.bin/hyperframes /usr/local/bin/hyperframes \
+    && ln -s /opt/hyperframes/node_modules/.bin/hyperframes /usr/local/libexec/hyperframes \
     && groupadd --gid 10001 sandbox && useradd --uid 10001 --gid sandbox --create-home sandbox \
     && mkdir -p /opt/skill /opt/skills /tmp/downloads \
     && chown sandbox:sandbox /opt/skill /opt/skills /tmp/downloads \
     && dpkg-query -W -f='${Package}\t${Version}\n' > /usr/local/share/sandbox/os-packages.tsv \
     && fc-cache -f
+# /tmp is the conversation volume. Scope TMPDIR to the two browser launchers
+# so interrupted renders and sessions leave their profiles in the container.
+RUN install -d -m 0700 -o sandbox -g sandbox /opt/browser-tmp \
+    && for tool in agent-browser hyperframes; do \
+        printf '#!/bin/sh\nexport TMPDIR=/opt/browser-tmp\nexec /usr/local/libexec/%s "$@"\n' "$tool" \
+          > "/usr/local/bin/$tool" && chmod 0755 "/usr/local/bin/$tool" || exit 1; \
+    done
 USER sandbox
 WORKDIR /tmp
 CMD ["/bin/sh"]
