@@ -14,8 +14,8 @@ const scriptDir = path.join(platformDir, 'src/lib/plugins/native/opensandbox/ski
 const started = performance.now();
 let sandbox;
 
-async function command(text) {
-  const result = await sandbox.commands.run(text, { timeoutSeconds: 60 });
+async function command(text, timeoutSeconds = 60) {
+  const result = await sandbox.commands.run(text, { timeoutSeconds });
   const stderr = result.logs.stderr.map(log => log.text).join('');
   assert.equal(result.exitCode, 0, stderr);
   return result.logs.stdout.map(log => log.text).join('');
@@ -30,7 +30,8 @@ try {
       useServerProxy: true,
       disableMetrics: true,
     },
-    timeoutSeconds: 180,
+    timeoutSeconds: 420,
+    networkPolicy: { defaultAction: 'deny' },
     metadata: { purpose: 'CLO-1332-image-test' },
     volumes: [{
       name: 'workspace',
@@ -47,6 +48,7 @@ try {
     data: await readFile(path.join(scriptDir, name)),
   }))));
   await sandbox.files.writeFiles([
+    { path: '/tmp/video.py', data: await readFile(new URL('./video.py', import.meta.url)) },
     { path: '/opt/skills/image-test/scripts/binary.dat', data: Buffer.from([0, 255, 17, 42]) },
     { path: '/tmp/doc-spec.json', data: Buffer.from(JSON.stringify({ title: 'Offline integration', blocks: [{ type: 'paragraph', text: 'Mounted skill works' }] })) },
     { path: '/tmp/pptx-spec.json', data: Buffer.from(JSON.stringify({ title: 'Mounted deck', slides: [{ title: 'Evidence', bullets: ['Mounted skill works'] }] })) },
@@ -82,6 +84,7 @@ print('Mounted generators and binary resource: OK')
 `;
   await sandbox.files.writeFiles([{ path: '/tmp/check.py', data: Buffer.from(checks) }]);
   console.log(await command('python3 /tmp/check.py'));
+  console.log(await command('python3 /tmp/video.py', 240));
   console.log(JSON.stringify({ image, startupMs, mountedGenerators: names.length, diagramSelftest: diagram }));
 } finally {
   if (sandbox) {

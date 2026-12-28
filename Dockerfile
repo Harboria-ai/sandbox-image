@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1@sha256:4edf897a3ffa55b89f906fc8cc78afdb3f1834cc9c7083565e611a8a7d5fe99e
-ARG UBUNTU_IMAGE=ubuntu:24.04@sha256:534baea6a22c03a63003dbc8dbe78fe34bc0d7e595d9a9dc9834884ff530eb55
+ARG UBUNTU_IMAGE=ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd
 FROM ${UBUNTU_IMAGE} AS assets
 ARG TARGETARCH
 ARG APT_REFRESH
@@ -13,17 +13,10 @@ FROM assets AS browser
 ENV PATH=/opt/node/bin:$PATH PLAYWRIGHT_BROWSERS_PATH=/opt/playwright
 WORKDIR /build
 COPY package.json package-lock.json ./
-RUN npm ci --ignore-scripts && node node_modules/playwright/cli.js install --only-shell chromium
-
-FROM ${UBUNTU_IMAGE} AS ffmpeg
-ARG TARGETARCH
-ARG APT_REFRESH
-RUN apt-get update && apt-get upgrade -y \
-    && apt-get install -y --no-install-recommends \
-    ca-certificates curl xz-utils gnupg build-essential pkg-config nasm zlib1g-dev \
-    && rm -rf /var/lib/apt/lists/*
-COPY downloads.env build-ffmpeg.sh /build/
-RUN sh /build/build-ffmpeg.sh "$TARGETARCH"
+RUN npm ci --ignore-scripts \
+    && node node_modules/playwright/cli.js install --only-shell chromium \
+    && npm prune --omit=dev --ignore-scripts \
+    && node -e "require('sharp'); require('esbuild').transformSync('1')"
 
 # Keep venv creation and its wheel bootstrap packages out of the runtime.
 FROM ${UBUNTU_IMAGE} AS python
@@ -39,7 +32,8 @@ RUN python3 -m venv /opt/venv \
 
 FROM ${UBUNTU_IMAGE} AS runtime
 ARG APT_REFRESH
-ARG IMAGE_VERSION=0.3.1
+ARG TARGETARCH
+ARG IMAGE_VERSION=0.4.0
 ARG SOURCE_REVISION
 LABEL org.opencontainers.image.source="https://github.com/Harboria-ai/sandbox-image" \
       org.opencontainers.image.title="Harboria agent sandbox" \
@@ -51,6 +45,13 @@ ENV PATH=/opt/venv/bin:$PATH \
     MPLBACKEND=Agg \
     PIP_DISABLE_PIP_VERSION_CHECK=1 \
     PYTHONDONTWRITEBYTECODE=1 \
+    HYPERFRAMES_BROWSER_PATH=/usr/local/bin/chromium \
+    HYPERFRAMES_NO_TELEMETRY=1 \
+    HYPERFRAMES_NO_UPDATE_CHECK=1 \
+    HYPERFRAMES_NO_AUTO_INSTALL=1 \
+    HYPERFRAMES_NO_OPTIONAL_INSTALL=1 \
+    HYPERFRAMES_SKIP_SKILLS=1 \
+    DO_NOT_TRACK=1 \
     AGENT_BROWSER_EXECUTABLE_PATH=/usr/local/bin/chromium \
     AGENT_BROWSER_SKILLS_DIR=/opt/agent-browser-skills \
     AGENT_BROWSER_CONTENT_BOUNDARIES=1 \
@@ -58,7 +59,10 @@ ENV PATH=/opt/venv/bin:$PATH \
     AGENT_BROWSER_CONFIRM_ACTIONS=eval,download \
     AGENT_BROWSER_DOWNLOAD_PATH=/tmp/downloads \
     AGENT_BROWSER_IDLE_TIMEOUT_MS=300000
-RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends \
+RUN --mount=type=bind,source=install-ffmpeg.sh,target=/build/install-ffmpeg.sh \
+    --mount=type=bind,source=downloads.env,target=/build/downloads.env \
+    sed -i 's/^Types: deb$/Types: deb deb-src/' /etc/apt/sources.list.d/ubuntu.sources \
+    && apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends \
     ca-certificates python3 poppler-utils fontconfig \
     curl wget jq file unzip zip xz-utils bzip2 sqlite3 netcat-openbsd \
     ripgrep xxd bsdextrautils less tree patch bc bind9-dnsutils iproute2 \
@@ -68,25 +72,27 @@ RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-reco
     libcairo2 libcups2t64 libdbus-1-3 libdrm2 libgbm1 libglib2.0-0t64 \
     libnspr4 libnss3 libpango-1.0-0 libx11-6 libxcb1 libxcomposite1 \
     libxdamage1 libxext6 libxfixes3 libxkbcommon0 libxrandr2 \
+    && sh /build/install-ffmpeg.sh "$TARGETARCH" \
     && rm -rf /var/lib/apt/lists/*
 # Chromium's headless dependencies from the pinned playwright-core 1.64.0.
 # Its install-deps also adds Xvfb and desktop fonts, which are not needed here.
-# npm and Corepack are build tools; only Node itself belongs in the agent runtime.
+# Keep npm, Corepack and Playwright's installer out of the runtime.
 COPY --from=assets /opt/node/bin/node /usr/local/bin/node
 COPY --from=assets /opt/node/LICENSE /usr/local/share/licenses/node/LICENSE
 COPY requirements.txt /usr/local/share/sandbox/requirements.txt
 COPY --from=python /opt/venv /opt/venv
-COPY --from=ffmpeg /usr/local/bin/ffmpeg /usr/local/bin/ffmpeg
-COPY --from=ffmpeg /usr/local/share/licenses/ffmpeg /usr/local/share/licenses/ffmpeg
-COPY --from=ffmpeg /usr/local/share/licenses/libvpx /usr/local/share/licenses/libvpx
-COPY --from=ffmpeg /usr/local/share/sandbox/ffmpeg-build /usr/local/share/sandbox/ffmpeg-build
+COPY --from=browser /build/node_modules /opt/hyperframes/node_modules
+COPY package.json package-lock.json /opt/hyperframes/
 # Headless Shell excludes the proprietary Widevine CDM bundled with full Chrome for Testing.
 COPY --from=browser /opt/playwright/chromium_headless_shell-1248 /opt/chromium
 COPY --from=assets /usr/local/bin/agent-browser /usr/local/bin/agent-browser
 COPY --from=assets /opt/agent-browser-skills /opt/agent-browser-skills
 COPY --from=assets /usr/local/share/licenses/agent-browser /usr/local/share/licenses/agent-browser
-RUN chrome="$(find /opt/chromium -type f -name chrome-headless-shell -print -quit)" \
+# OpenSandbox starts the processes itself. Ubuntu's Pebble supervisor is unused.
+RUN rm -f /usr/bin/pebble \
+    && chrome="$(find /opt/chromium -type f -name chrome-headless-shell -print -quit)" \
     && test -n "$chrome" && ln -s "$chrome" /usr/local/bin/chromium \
+    && ln -s /opt/hyperframes/node_modules/.bin/hyperframes /usr/local/bin/hyperframes \
     && groupadd --gid 10001 sandbox && useradd --uid 10001 --gid sandbox --create-home sandbox \
     && mkdir -p /opt/skill /opt/skills /tmp/downloads \
     && chown sandbox:sandbox /opt/skill /opt/skills /tmp/downloads \

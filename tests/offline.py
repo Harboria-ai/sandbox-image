@@ -1,5 +1,6 @@
 """Run inside the image with Docker networking disabled; only loopback is used."""
 import contextlib
+import hashlib
 import http.server
 import importlib.util
 import json
@@ -47,20 +48,59 @@ class OfflineRuntime(unittest.TestCase):
     def test_no_build_tools_in_runtime(self):
         for module in ("pip", "setuptools", "wheel"):
             self.assertIsNone(importlib.util.find_spec(module), f"Do not ship {module}")
-        for binary in ("pip", "pip3", "ffprobe", "gcc", "make"):
+        for binary in ("pip", "pip3", "gcc", "make"):
             self.assertIsNone(shutil.which(binary), f"Do not ship {binary}")
         packages = run("dpkg-query", "-W", "-f=${Package}\n").splitlines()
-        for package in ("ffmpeg", "libvpx9", "python3-pip", "python3-venv", "python3-pip-whl", "python3-setuptools-whl"):
+        for package in ("python3-pip", "python3-venv", "python3-pip-whl", "python3-setuptools-whl"):
             self.assertNotIn(package, packages)
 
     def test_ffmpeg_as_sandbox_user(self):
         self.assertEqual(os.getuid(), 10001)
         self.assertEqual(pwd.getpwuid(os.getuid()).pw_name, "sandbox")
-        self.assertIsNotNone(shutil.which("ffmpeg"), "Recording requires ffmpeg on PATH")
-        version = run("ffmpeg", "-version").splitlines()[0]
-        self.assertIn("ffmpeg version", version)
-        self.assertIn("GNU Lesser General Public", run("ffmpeg", "-L"))
-        print(f"\n{version} (user=sandbox)", flush=True)
+        for binary in ("ffmpeg", "ffprobe"):
+            self.assertIsNotNone(shutil.which(binary), f"{binary} missing from PATH")
+            version = run(binary, "-version").splitlines()[0]
+            self.assertTrue(version.startswith(f"{binary} version 8.0.1-3ubuntu2 "), version)
+            self.assertIn("GNU General Public License", run(binary, "-L"))
+            print(f"\n{version} (user=sandbox)", flush=True)
+
+    def test_ffmpeg_sources_match_installed_packages(self):
+        root = Path("/usr/local/share/sandbox/ffmpeg-sources")
+        installed = run("dpkg-query", "-W", "-f=${source:Package}=${source:Version}\\n").splitlines()
+        sources = {}
+        for descriptor in root.glob("*.dsc"):
+            text = descriptor.read_text()
+            fields = dict(line.split(": ", 1) for line in text.splitlines()
+                          if line.startswith(("Source: ", "Version: ")))
+            sources[fields["Source"]] = fields["Version"]
+            for line in text.split("Checksums-Sha256:\n", 1)[1].splitlines():
+                if not line.startswith(" "):
+                    break
+                checksum, _, filename = line.split()
+                with (root / filename).open("rb") as archive:
+                    self.assertEqual(hashlib.file_digest(archive, "sha256").hexdigest(), checksum, filename)
+        self.assertTrue({"ffmpeg", "x264", "libvpx"} <= sources.keys())
+        self.assertCountEqual([f"{name}={version}" for name, version in sources.items()],
+                              (root / "versions").read_text().splitlines())
+        # APT can upgrade the shared libraries independently of the executable.
+        self.assertEqual({entry for entry in installed if entry.split("=", 1)[0] in sources},
+                         {f"{name}={version}" for name, version in sources.items()})
+        for name in sources:
+            self.assertTrue(any(root.glob(f"{name}_*.orig.tar.*")), name)
+
+    def test_hyperframes_does_not_install_optional_packages(self):
+        from PIL import Image
+
+        with tempfile.TemporaryDirectory() as directory:
+            Image.new("RGB", (64, 64)).save(Path(directory) / "image.png")
+            result = subprocess.run(
+                ("hyperframes", "remove-background", "image.png", "-o", "out.png", "--json"),
+                cwd=directory, capture_output=True, text=True, timeout=45,
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("onnxruntime-node", json.loads(result.stdout)["error"]["message"])
+            self.assertFalse((Path.home() / ".cache/hyperframes/optional").exists(),
+                             "HyperFrames attempted an optional installation")
 
     def test_browser_recording_offline(self):
         self.check_browser_recording(cursor=False)
@@ -100,7 +140,7 @@ class OfflineRuntime(unittest.TestCase):
                 self.assertTrue(video.is_file(), "Recording must produce a WebM file")
                 self.assertGreater(video.stat().st_size, 0)
                 # EBML header and DocType, then decode an actual video frame with
-                # the bundled Chromium. No ffprobe or extra FFmpeg decoder needed.
+                # the bundled Chromium.
                 header = video.read_bytes()[:64]
                 self.assertTrue(header.startswith(b"\x1a\x45\xdf\xa3"), header)
                 self.assertIn(b"\x42\x82\x84webm", header)
@@ -128,7 +168,7 @@ class OfflineRuntime(unittest.TestCase):
 
     def test_runtime_and_no_external_network(self):
         self.assertEqual(os.getuid(), 10001, "Agent code must run as the sandbox user")
-        self.assertEqual(platform.python_version_tuple()[:2], ("3", "12"))
+        self.assertEqual(platform.python_version_tuple()[:2], ("3", "14"))
         self.assertEqual(run("node", "--version").strip(), "v22.23.4")
         self.assertIn("0.39.0", run("agent-browser", "--version"))
         self.assertIn("156.0.8078.4", run("chromium", "--version"))
@@ -264,8 +304,8 @@ class OfflineRuntime(unittest.TestCase):
             self.assertIn(family, run("fc-match", "-f", "%{family}", family))
         self.assertGreater(Path("/usr/local/share/licenses/node/LICENSE").stat().st_size, 1000)
         self.assertGreater(Path("/usr/local/share/licenses/agent-browser/LICENSE").stat().st_size, 1000)
-        self.assertGreater(Path("/usr/local/share/licenses/ffmpeg/COPYING.LGPLv2.1").stat().st_size, 1000)
-        self.assertGreater(Path("/usr/local/share/licenses/libvpx/LICENSE").stat().st_size, 1000)
+        self.assertGreater(Path("/usr/share/doc/ffmpeg/copyright").stat().st_size, 1000)
+        self.assertGreater(Path("/usr/share/doc/libvpx12/copyright").stat().st_size, 1000)
         self.assertTrue(Path("/usr/share/doc/fonts-crosextra-carlito/copyright").is_file())
         chromium_licenses = list(Path("/opt/chromium").rglob("LICENSE.headless_shell"))
         self.assertEqual(len(chromium_licenses), 1)
