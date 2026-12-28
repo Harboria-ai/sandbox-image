@@ -12,6 +12,12 @@ run_tests() {
     "$@"
 }
 
+version=$(docker image inspect "$image" --format '{{index .Config.Labels "org.opencontainers.image.version"}}')
+run_tests --network none --env "IMAGE_VERSION=$version" "$image" python3 /tests/capabilities.py
+docker run --rm --platform "$platform" --network none --cpus 0.5 --memory 512m --memory-swap 512m \
+  --cap-drop ALL --security-opt no-new-privileges --shm-size 128m \
+  --mount "type=bind,source=$repo/tests,target=/tests,readonly" \
+  --env SMALL_CONTAINER=1 "$image" python3 /tests/capabilities.py -k resources
 run_tests --network none "$image" python3 /tests/offline.py
 run_tests --network none "$image" python3 /tests/video.py
 # A fresh container has no cache to hide a download. The composition uses local fonts.
