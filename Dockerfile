@@ -95,16 +95,16 @@ RUN rm -f /usr/bin/pebble \
     && ln -s /opt/hyperframes/node_modules/.bin/hyperframes /usr/local/libexec/hyperframes \
     && groupadd --gid 10001 sandbox && useradd --uid 10001 --gid sandbox --create-home sandbox \
     && mkdir -p /opt/skill /opt/skills /tmp/downloads \
-    && chown sandbox:sandbox /opt/skill /opt/skills /tmp/downloads \
-    && dpkg-query -W -f='${Package}\t${Version}\n' > /usr/local/share/sandbox/os-packages.tsv \
-    && fc-cache -f
+    && chown sandbox:sandbox /opt/skill /opt/skills /tmp/downloads
 # /tmp is the conversation volume. Scope TMPDIR to the two browser launchers
 # so interrupted renders and sessions leave their profiles in the container.
 RUN install -d -m 0700 -o sandbox -g sandbox /opt/browser-tmp \
     && for tool in agent-browser hyperframes; do \
         printf '#!/bin/sh\nexport TMPDIR=/opt/browser-tmp\nexec /usr/local/libexec/%s "$@"\n' "$tool" \
           > "/usr/local/bin/$tool" && chmod 0755 "/usr/local/bin/$tool" || exit 1; \
-    done
+    done \
+    && dpkg-query -W -f='${Package}\t${Version}\n' > /usr/local/share/sandbox/os-packages.tsv \
+    && fc-cache -f
 USER sandbox
 WORKDIR /tmp
 CMD ["/bin/sh"]

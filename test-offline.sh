@@ -28,5 +28,8 @@ for shm in 64m 256m; do
   done
   docker volume rm "$volume" >/dev/null
   trap - EXIT
+  # The full suite above already exercises both recordings at 64 MiB.
+  if [ "$shm" = 256m ]; then
+    run_tests --network none "$image" python3 /tests/offline.py -k browser_recording
+  fi
 done
-run_tests --network none "$image" python3 /tests/offline.py -k browser_recording
