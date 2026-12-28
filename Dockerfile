@@ -33,13 +33,6 @@ RUN python3 -m venv /opt/venv \
 FROM ${UBUNTU_IMAGE} AS runtime
 ARG APT_REFRESH
 ARG TARGETARCH
-ARG IMAGE_VERSION=0.4.0
-ARG SOURCE_REVISION
-LABEL org.opencontainers.image.source="https://github.com/Harboria-ai/sandbox-image" \
-      org.opencontainers.image.title="Harboria agent sandbox" \
-      org.opencontainers.image.version="${IMAGE_VERSION}" \
-      org.opencontainers.image.revision="${SOURCE_REVISION}" \
-      keep-on-prune="true"
 ENV PATH=/opt/venv/bin:$PATH \
     LANG=C.UTF-8 \
     MPLBACKEND=Agg \
@@ -98,6 +91,16 @@ RUN rm -f /usr/bin/pebble \
     && chown sandbox:sandbox /opt/skill /opt/skills /tmp/downloads \
     && dpkg-query -W -f='${Package}\t${Version}\n' > /usr/local/share/sandbox/os-packages.tsv \
     && fc-cache -f
+ARG IMAGE_VERSION=0.5.0
+RUN --network=none --mount=type=bind,source=build-capabilities.py,target=/build/capabilities.py \
+    python3 -I /build/capabilities.py "$IMAGE_VERSION" "$TARGETARCH" > /usr/local/share/sandbox/capabilities.json
+COPY --chmod=0755 sandbox-info /usr/local/bin/sandbox-info
+ARG SOURCE_REVISION
+LABEL org.opencontainers.image.source="https://github.com/Harboria-ai/sandbox-image" \
+      org.opencontainers.image.title="Harboria agent sandbox" \
+      org.opencontainers.image.version="${IMAGE_VERSION}" \
+      org.opencontainers.image.revision="${SOURCE_REVISION}" \
+      keep-on-prune="true"
 USER sandbox
 WORKDIR /tmp
 CMD ["/bin/sh"]

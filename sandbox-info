@@ -1,0 +1,40 @@
+#!/usr/bin/python3 -I
+"""Report the static image inventory or just the current resource limits."""
+import argparse
+import json
+from pathlib import Path
+import shutil
+import sys
+
+
+def free_bytes(path):
+    try:
+        return shutil.disk_usage(path).free
+    except OSError:
+        return None
+
+
+def limit(name):
+    """Read the visible cgroup v2 limit. Keep unlimited and unknown distinct."""
+    try:
+        fields = (Path("/sys/fs/cgroup") / name).read_text().split()
+        if fields[0] == "max":
+            return "max"
+        if name == "cpu.max":
+            return int(fields[0]) / int(fields[1])
+        return int(fields[0])
+    except (OSError, ValueError, IndexError, ZeroDivisionError):
+        return None
+
+
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("--resources", action="store_true", help="show current filesystem space and cgroup limits")
+if parser.parse_args().resources:
+    print(json.dumps({
+        "workspaceFreeBytes": free_bytes("/tmp"),
+        "sharedMemoryFreeBytes": free_bytes("/dev/shm"),
+        "cpuLimitCores": limit("cpu.max"),
+        "memoryLimitBytes": limit("memory.max"),
+    }))
+else:
+    sys.stdout.write(Path("/usr/local/share/sandbox/capabilities.json").read_text())
