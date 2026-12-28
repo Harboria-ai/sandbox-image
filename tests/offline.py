@@ -244,9 +244,13 @@ class OfflineRuntime(unittest.TestCase):
             run("zip", "-q", "-j", str(root / "notes.zip"), str(source))
             self.assertIn("Zip archive", run("file", "--brief", str(root / "notes.zip")))
             self.assertIn("Offline tools", run("unzip", "-p", str(root / "notes.zip"), "notes.txt"))
-            for compressor, extension in (("xz", "xz"), ("bzip2", "bz2")):
+            for compressor, extension in (("xz", "xz"), ("bzip2", "bz2"), ("zstd", "zst")):
                 run(compressor, "--keep", str(source))
                 self.assertIn("Offline tools", run(compressor, "-dc", f"{source}.{extension}"))
+
+            spaced = root / "quarterly report.txt"
+            spaced.write_text("Quarterly report\n")
+            self.assertEqual(run("fd", "--fixed-strings", spaced.name, str(root)).strip(), str(spaced))
 
             self.assertIn("notes.txt:1:Offline tools", run("rg", "--no-heading", "-n", "-m1", "Offline", str(root)).replace(str(root) + "/", ""))
             self.assertIn("4f66 666c 696e 6520", run("xxd", "-l", "8", str(source)))
@@ -307,10 +311,34 @@ class OfflineRuntime(unittest.TestCase):
         self.assertGreater(Path("/usr/share/doc/ffmpeg/copyright").stat().st_size, 1000)
         self.assertGreater(Path("/usr/share/doc/libvpx12/copyright").stat().st_size, 1000)
         self.assertTrue(Path("/usr/share/doc/fonts-crosextra-carlito/copyright").is_file())
+        for package in ("fonts-noto-cjk", "fd-find", "zstd"):
+            self.assertTrue(Path(f"/usr/share/doc/{package}/copyright").is_file(), package)
         chromium_licenses = list(Path("/opt/chromium").rglob("LICENSE.headless_shell"))
         self.assertEqual(len(chromium_licenses), 1)
         self.assertGreater(chromium_licenses[0].stat().st_size, 1000)
         self.assertEqual(list(Path("/opt/chromium").rglob("*widevine*")), [], "Do not ship the proprietary Widevine CDM")
+
+    def test_browser_cjk_glyphs(self):
+        from PIL import Image
+
+        # Equal-size cells let us detect repeated missing-glyph boxes without
+        # assuming identical rasterization on amd64 and arm64.
+        letters = "È中日あア한글"
+        cells = "".join(f"<span>{letter}</span>" for letter in letters)
+        html = ('<meta charset="utf-8"><style>body{margin:0}span{display:inline-block;'
+                'width:90px;font:54px/90px sans-serif;text-align:center}</style>' + cells)
+        browser = ("agent-browser", "--session", "offline-cjk")
+        with serve(html.encode(), "text/html") as url, tempfile.TemporaryDirectory() as directory:
+            shot = Path(directory) / "glyphs.png"
+            try:
+                run(*browser, "open", url)
+                run(*browser, "screenshot", str(shot))
+            finally:
+                run(*browser, "close")
+            with Image.open(shot) as image:
+                glyphs = [image.crop((x, 0, x + 90, 90)).convert("L") for x in range(0, 90 * len(letters), 90)]
+            self.assertTrue(all(glyph.getextrema()[0] < 128 for glyph in glyphs))
+            self.assertEqual(len({glyph.tobytes() for glyph in glyphs}), len(letters))
 
     def test_bundled_skills_offline(self):
         root = Path(os.environ["AGENT_BROWSER_SKILLS_DIR"])

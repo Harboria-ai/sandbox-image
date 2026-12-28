@@ -58,13 +58,14 @@ RUN --mount=type=bind,source=install-ffmpeg.sh,target=/build/install-ffmpeg.sh \
     && apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends \
     ca-certificates python3 poppler-utils fontconfig \
     curl wget jq file unzip zip xz-utils bzip2 sqlite3 netcat-openbsd \
-    ripgrep xxd bsdextrautils less tree patch bc bind9-dnsutils iproute2 \
+    ripgrep fd-find zstd xxd bsdextrautils less tree patch bc bind9-dnsutils iproute2 \
     fonts-liberation fonts-crosextra-carlito fonts-dejavu-core fonts-noto-core \
-    fonts-noto-color-emoji \
+    fonts-noto-color-emoji fonts-noto-cjk \
     libasound2t64 libatk-bridge2.0-0t64 libatk1.0-0t64 libatspi2.0-0t64 \
     libcairo2 libcups2t64 libdbus-1-3 libdrm2 libgbm1 libglib2.0-0t64 \
     libnspr4 libnss3 libpango-1.0-0 libx11-6 libxcb1 libxcomposite1 \
     libxdamage1 libxext6 libxfixes3 libxkbcommon0 libxrandr2 \
+    && ln -s /usr/bin/fdfind /usr/local/bin/fd \
     && sh /build/install-ffmpeg.sh "$TARGETARCH" \
     && rm -rf /var/lib/apt/lists/*
 # Chromium's headless dependencies from the pinned playwright-core 1.64.0.
