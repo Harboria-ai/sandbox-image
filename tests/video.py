@@ -80,7 +80,22 @@ class Video(unittest.TestCase):
         # Follow the chat guide offline. On the bridge, CI must not hide update checks.
         run("hyperframes", "check", "--json", env=None if check_egress else {**os.environ, "CI": "1"})
         snapshot = ("hyperframes", "snapshot", "--at", "0,0.45,0.96", "--no-end", "--json")
-        preview = json.loads(run(*snapshot))
+        # Observe Puppeteer's temporary profile before it gets cleaned up.
+        # Pass the original arguments through to the real browser unchanged.
+        launcher = root / "launch-chromium"
+        profiles = root / "profiles"
+        launcher.write_text(f"""#!/bin/sh
+for arg in "$@"; do
+    case "$arg" in --user-data-dir=*) echo "${{arg#*=}}" >> "{profiles}";; esac
+done
+exec /usr/local/bin/chromium "$@"
+""")
+        launcher.chmod(0o700)
+        preview = json.loads(run(*snapshot, env={**os.environ, "HYPERFRAMES_BROWSER_PATH": str(launcher)}))
+        observed = profiles.read_text().splitlines()
+        self.assertTrue(observed)
+        for path in observed:
+            self.assertTrue(Path(path).is_relative_to("/opt/browser-tmp"), path)
         with Image.open(preview["contactSheets"][0]) as sheet:
             sheet.verify()
 
